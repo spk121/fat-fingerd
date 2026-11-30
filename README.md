@@ -4,6 +4,10 @@ It is another implementation of RFC 1288 finger protocol. I made it because most
 
 This is one of the projects in my Lo-Fi Web Metaproject.
 
+## CI Status
+
+![Build](https://github.com/spk121/fat-fingerd/workflows/Full%20CI%20Suite/badge.svg)
+
 ## Features
 
 - **Systemd-native**: Full systemd integration with socket activation and journal logging
@@ -11,6 +15,7 @@ This is one of the projects in my Lo-Fi Web Metaproject.
 - **Container-friendly**: D-Bus mode eliminates need for /etc/passwd in containers
 - **Security-focused**: Drop privileges, validate paths, sanitize output
 - **RFC 1288 compliant**: Implements the standard finger protocol
+- **CI/CD Ready**: Automated testing with GitHub Actions
 
 ## Building
 
@@ -67,6 +72,15 @@ finger username@localhost
 /W username@localhost
 ```
 
+## Continuous Integration
+
+This project includes automated testing:
+- **Compile checks** with strict compiler warnings
+- **Docker container tests** with live finger protocol testing
+- **Code quality checks** for unsafe patterns
+
+See [CI_WORKFLOWS.md](CI_WORKFLOWS.md) for details.
+
 ## Security Audits
 
 Recent security audit fixed:
@@ -79,4 +93,3 @@ See commit history for details.
 
 Regards,
 Mike Gran spk121@yahoo.com
-
