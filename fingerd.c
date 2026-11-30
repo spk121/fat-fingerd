@@ -112,7 +112,8 @@ void process_query(char *query, FILE *out, int verbose) {
                     time_buf[sizeof(time_buf) - 1] = '\0';
                     time_buf[strcspn(time_buf, "\n")] = '\0';
                 } else {
-                    strcpy(time_buf, "unknown");
+                    strncpy(time_buf, "unknown", sizeof(time_buf) - 1);
+                    time_buf[sizeof(time_buf) - 1] = '\0';
                 }
                 char clean_user[UT_NAMESIZE + 1], clean_line[UT_LINESIZE + 1], clean_host[UT_HOSTSIZE + 1];
                 sanitize_output(ut.ut_user, clean_user, sizeof(clean_user));
