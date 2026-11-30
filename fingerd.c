@@ -81,9 +81,13 @@ void sanitize_output(const char *input, char *output, size_t outlen) {
 void process_query(char *query, FILE *out, int verbose) {
     char *username = query;
     while (*username == ' ' || *username == '\t') username++;
-    char *end = username + strlen(username) - 1;
-    while (end >= username && (*end == '\r' || *end == '\n' || *end == ' ' || *end == '\t')) {
-        *end-- = '\0';
+    size_t len = strlen(username);
+    if (len > 0) {
+        char *end = username + len - 1;
+        while (end >= username && (*end == '\r' || *end == '\n' || *end == ' ' || *end == '\t')) {
+            *end-- = '\0';
+            len--;
+        }
     }
 
     if (*username == '\0') {
@@ -376,9 +380,12 @@ void handle_client(int client_sock, struct sockaddr_in6 *client_addr) {
         strncpy(query, q, sizeof(query) - 1);
         query[sizeof(query) - 1] = '\0';
 
-        char *end = query + strlen(query) - 1;
-        while (end >= query && (*end == '\r' || *end == '\n' || *end == ' ' || *end == '\t')) {
-            *end-- = '\0';
+        size_t query_len = strlen(query);
+        if (query_len > 0) {
+            char *end = query + query_len - 1;
+            while (end >= query && (*end == '\r' || *end == '\n' || *end == ' ' || *end == '\t')) {
+                *end-- = '\0';
+            }
         }
 
         process_query(query, fp, verbose);
