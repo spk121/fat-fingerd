@@ -1,0 +1,78 @@
+name: Native Build CI Test
+
+on:
+  push:
+    branches: [ master, main ]
+  pull_request:
+    branches: [ master, main ]
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+
+      - name: Install dependencies
+        run: |
+          apt-get update
+          apt-get install -y \
+            libsystemd-dev \
+            build-essential \
+            finger
+
+      - name: Build fingerd
+        run: |
+          make clean
+          make
+          echo "✓ Build completed successfully"
+
+      - name: Verify executable
+        run: |
+          file fingerd
+          ldd fingerd | grep libsystemd
+          echo "✓ Executable verified"
+
+      - name: Check for compiler warnings
+        run: |
+          # Build with strict warnings to catch any issues
+          gcc -Wall -Wextra -Wformat-security -Wsign-compare \
+              -Wstrict-overflow -O2 -std=c99 -D_GNU_SOURCE \
+              -o /tmp/fingerd_check fingerd.c -lsystemd 2>&1 | tee /tmp/build.log
+          
+          if grep -i "warning:" /tmp/build.log; then
+            echo "⚠️  Compiler warnings found:"
+            cat /tmp/build.log
+            exit 1
+          else
+            echo "✓ No compiler warnings detected"
+          fi
+
+      - name: Verify code quality
+        run: |
+          echo "Checking for common issues..."
+          
+          # Check for unbounded string functions
+          if grep -n "strcpy\|strcat\|sprintf\|gets" fingerd.c; then
+            echo "✗ Unsafe string functions detected"
+            exit 1
+          else
+            echo "✓ No unsafe string functions found"
+          fi
+          
+          # Check for proper memory cleanup patterns
+          if grep -c "free(" fingerd.c | grep -q "0"; then
+            echo "Note: No malloc/free pairs (stack allocation used)"
+          fi
+          echo "✓ Code quality checks passed"
+
+      - name: CI Test Summary
+        if: success()
+        run: |
+          echo "✅ All native build CI tests passed!"
+          echo ""
+          echo "✓ Code compiled without errors"
+          echo "✓ No compiler warnings detected"
+          echo "✓ No unsafe string functions found"
+          echo "✓ Code quality verification successful"

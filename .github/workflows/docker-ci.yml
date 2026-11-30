@@ -1,0 +1,144 @@
+name: Docker Container CI Test
+
+on:
+  push:
+    branches: [ master, main ]
+  pull_request:
+    branches: [ master, main ]
+
+jobs:
+  docker-test:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+
+      - name: Build Docker image
+        run: docker build -f Dockerfile.dbus -t fingerd:test .
+
+      - name: Start fingerd container
+        run: |
+          # Create docker network for better host connectivity
+          docker network create fingerd-test || true
+          
+          # Start container with necessary mounts
+          docker run -d \
+            --name fingerd-test \
+            --network fingerd-test \
+            -p 79:79 \
+            -v /var/run/utmp:/var/run/utmp:ro \
+            -v /home:/home:ro \
+            fingerd:test
+          
+          echo "Container started, waiting for startup..."
+
+      - name: Wait for fingerd to be ready
+        run: |
+          # Give container time to start and drop privileges
+          sleep 2
+          
+          # Try to connect to port 79 with retries
+          max_attempts=15
+          attempt=0
+          
+          while [ $attempt -lt $max_attempts ]; do
+            if nc -z localhost 79 2>/dev/null; then
+              echo "✓ fingerd is responding on port 79"
+              exit 0
+            fi
+            attempt=$((attempt + 1))
+            echo "Attempt $attempt/$max_attempts: Waiting for fingerd..."
+            sleep 1
+          done
+          
+          echo "✗ fingerd failed to start within timeout"
+          docker logs fingerd-test
+          exit 1
+
+      - name: Install finger client
+        run: |
+          apt-get update
+          apt-get install -y finger
+
+      - name: Test fingerd with finger client - list users
+        run: |
+          echo "Testing fingerd with 'finger @localhost'..."
+          
+          # Request to see all logged-in users
+          response=$(finger @localhost 2>&1 || true)
+          
+          echo "Response received:"
+          echo "$response"
+          
+          # Check if we got a valid response (should contain headers or user data)
+          if echo "$response" | grep -qE "(Login|TTY|When|Host|No such|Error)"; then
+            echo "✓ Received valid finger response"
+            exit 0
+          else
+            echo "✗ Did not receive expected finger response"
+            exit 1
+          fi
+
+      - name: Test fingerd with verbose mode
+        run: |
+          echo "Testing fingerd with verbose mode..."
+          
+          # Test verbose flag
+          response=$(echo "/W root" | nc localhost 79 2>&1 || true)
+          
+          echo "Response received:"
+          echo "$response"
+          
+          # Check if we got a response (should contain user info or error)
+          if [ -n "$response" ]; then
+            echo "✓ Received response from verbose request"
+            exit 0
+          else
+            echo "✗ No response received"
+            exit 1
+          fi
+
+      - name: Test fingerd with specific user query
+        run: |
+          echo "Testing fingerd with specific user query..."
+          
+          # Try to query root user
+          response=$(echo "root" | nc localhost 79 2>&1 || true)
+          
+          echo "Response received:"
+          echo "$response"
+          
+          # Should either show user info or "No such user"
+          if echo "$response" | grep -qE "(Login|Directory|Shell|No such user)"; then
+            echo "✓ Received valid response for user query"
+            exit 0
+          else
+            echo "✗ Did not receive expected response"
+            exit 1
+          fi
+
+      - name: Check container logs
+        if: always()
+        run: |
+          echo "=== fingerd container logs ==="
+          docker logs fingerd-test || true
+
+      - name: Stop fingerd container
+        if: always()
+        run: |
+          echo "Stopping fingerd container..."
+          docker stop fingerd-test || true
+          docker rm fingerd-test || true
+          docker network rm fingerd-test || true
+          echo "✓ Container cleanup complete"
+
+      - name: CI Test Summary
+        if: success()
+        run: |
+          echo "✅ All Docker CI tests passed!"
+          echo ""
+          echo "✓ Container built successfully"
+          echo "✓ Container started and became responsive"
+          echo "✓ Finger client tests passed"
+          echo "✓ Container shutdown successful"
