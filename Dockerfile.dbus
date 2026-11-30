@@ -1,0 +1,22 @@
+# Dockerfile using D-Bus user lookup (no /etc/passwd needed)
+FROM ubuntu:latest
+
+# Install dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libsystemd-dev \
+    build-essential \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY fingerd.c Makefile ./
+
+RUN make
+
+# Run as nobody (will be dropped from root via D-Bus lookup)
+# Expose finger protocol port
+EXPOSE 79
+
+# Use D-Bus method by default (no need to mount /etc/passwd)
+ENV FINGERD_LOOKUP_METHOD=dbus
+
+CMD ["./fingerd"]

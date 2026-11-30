@@ -1,0 +1,29 @@
+# Docker Compose example for fingerd with D-Bus
+
+version: '3.8'
+
+services:
+  fingerd:
+    build:
+      context: .
+      dockerfile: Dockerfile.dbus
+    container_name: fingerd
+    ports:
+      - "79:79"
+    volumes:
+      # D-Bus system bus for user lookups (no /etc/passwd needed!)
+      - /run/dbus/system_bus_socket:/run/dbus/system_bus_socket:ro
+      
+      # Still need these for utmp and home directories
+      - /var/run/utmp:/var/run/utmp:ro
+      - /home:/home:ro
+    
+    environment:
+      # Use D-Bus method (default, but explicit here)
+      FINGERD_LOOKUP_METHOD: dbus
+    
+    restart: unless-stopped
+    
+    # Optional: systemd socket activation if running in systemd environment
+    # depends_on:
+    #   - systemd-socket-activation
