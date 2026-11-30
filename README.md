@@ -48,6 +48,14 @@ finger username@localhost
 For systemd installation, use `sudo make enable` to install and enable the
 socket, then `sudo make start`.
 
+If your distribution already provides `fingerd`, the supplied
+`fingerd.service` and `fingerd.socket` may need to be renamed to avoid
+conflicting with its units. Rename both with the same base name and update
+their references to each other. The Makefile installs and manages the original
+unit names, so install and manage renamed units manually instead. The binary
+installation path (`/usr/sbin/fingerd`) may also conflict with the distribution
+binary, and only one service can listen on port 79 at a time.
+
 ## Docker
 
 The recommended container image uses D-Bus lookup. Build and run it with access
