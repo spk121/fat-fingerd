@@ -331,7 +331,8 @@ void handle_client(int client_sock, struct sockaddr_in6 *client_addr) {
         ipaddr = &client_addr->sin6_addr.s6_addr[12];
     }
     if (inet_ntop(family, ipaddr, client_ip, sizeof(client_ip)) == NULL) {
-        strcpy(client_ip, "unknown");
+        strncpy(client_ip, "unknown", sizeof(client_ip) - 1);
+        client_ip[sizeof(client_ip) - 1] = '\0';
     }
 
     struct timeval timeout;
