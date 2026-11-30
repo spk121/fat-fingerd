@@ -22,6 +22,7 @@
 #include <paths.h>
 #include <systemd/sd-journal.h>
 #include <systemd/sd-daemon.h>
+#include <systemd/sd-bus.h>
 
 #define MAX_QUERY 256
 #define MAX_PATH 1024
@@ -29,6 +30,14 @@
 #define MAX_CONNECTIONS 100
 #define MAX_USERNAMES 10
 #define UNPRIVILEGED_USER "nobody"
+
+// User lookup method selection
+typedef enum {
+    LOOKUP_DBUS,     // Use systemd D-Bus API (default, more secure)
+    LOOKUP_GETPWNAM  // Use traditional getpwnam() (requires /etc/passwd)
+} lookup_method_t;
+
+static lookup_method_t lookup_method = LOOKUP_DBUS;
 
 volatile sig_atomic_t running = 1;
 volatile sig_atomic_t child_count = 0;
@@ -66,6 +75,148 @@ int validate_username(const char *username) {
         }
     }
     return 1;
+}
+
+// Wrapper structure for passwd data to support both APIs
+struct passwd_wrapper {
+    struct passwd pw;
+    char name_buf[256];
+    char gecos_buf[256];
+    char dir_buf[PATH_MAX];
+    char shell_buf[256];
+};
+
+struct passwd_wrapper cached_pw;
+int cached_valid = 0;
+
+// Query user info via D-Bus
+struct passwd* lookup_user_dbus(const char *username) {
+    sd_bus *bus = NULL;
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    sd_bus_message *reply = NULL;
+    struct passwd *result = NULL;
+    uid_t uid;
+    gid_t gid;
+    char *gecos = NULL, *dir = NULL, *shell = NULL;
+    
+    int r = sd_bus_open_system(&bus);
+    if (r < 0) {
+        sd_journal_print(LOG_DEBUG, "D-Bus system bus open failed: %s", strerror(-r));
+        goto cleanup;
+    }
+    
+    // Call GetUserByName on systemd1 Manager
+    r = sd_bus_call_method(bus, "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
+                           "org.freedesktop.systemd1.Manager", "GetUserByName",
+                           &error, &reply, "s", username);
+    if (r < 0) {
+        sd_journal_print(LOG_DEBUG, "D-Bus GetUserByName failed for %s: %s", username, error.message);
+        goto cleanup;
+    }
+    
+    // Extract the user path from the reply
+    char *user_path = NULL;
+    r = sd_bus_message_read(reply, "o", &user_path);
+    if (r < 0) {
+        sd_journal_print(LOG_DEBUG, "Failed to parse GetUserByName response: %s", strerror(-r));
+        goto cleanup;
+    }
+    
+    sd_bus_message_unref(reply);
+    reply = NULL;
+    
+    // Now query the User object properties
+    r = sd_bus_get_property_trivial(bus, "org.freedesktop.systemd1", user_path,
+                                     "org.freedesktop.systemd1.User", "UID",
+                                     &error, 't', &uid);
+    if (r < 0) {
+        sd_journal_print(LOG_DEBUG, "Failed to get UID: %s", error.message);
+        goto cleanup;
+    }
+    
+    r = sd_bus_get_property_trivial(bus, "org.freedesktop.systemd1", user_path,
+                                     "org.freedesktop.systemd1.User", "GID",
+                                     &error, 't', &gid);
+    if (r < 0) {
+        sd_journal_print(LOG_DEBUG, "Failed to get GID: %s", error.message);
+        goto cleanup;
+    }
+    
+    r = sd_bus_get_property_string(bus, "org.freedesktop.systemd1", user_path,
+                                    "org.freedesktop.systemd1.User", "RealName",
+                                    &error, &gecos);
+    if (r < 0) {
+        gecos = NULL; // Optional field
+    }
+    
+    r = sd_bus_get_property_string(bus, "org.freedesktop.systemd1", user_path,
+                                    "org.freedesktop.systemd1.User", "Home",
+                                    &error, &dir);
+    if (r < 0) {
+        sd_journal_print(LOG_DEBUG, "Failed to get Home: %s", error.message);
+        goto cleanup;
+    }
+    
+    r = sd_bus_get_property_string(bus, "org.freedesktop.systemd1", user_path,
+                                    "org.freedesktop.systemd1.User", "Shell",
+                                    &error, &shell);
+    if (r < 0) {
+        shell = "/bin/sh"; // Default shell
+    }
+    
+    // Fill in the passwd wrapper structure
+    cached_pw.pw.pw_name = cached_pw.name_buf;
+    cached_pw.pw.pw_passwd = "x";
+    cached_pw.pw.pw_uid = uid;
+    cached_pw.pw.pw_gid = gid;
+    cached_pw.pw.pw_gecos = cached_pw.gecos_buf;
+    cached_pw.pw.pw_dir = cached_pw.dir_buf;
+    cached_pw.pw.pw_shell = cached_pw.shell_buf;
+    
+    strncpy(cached_pw.name_buf, username, sizeof(cached_pw.name_buf) - 1);
+    cached_pw.name_buf[sizeof(cached_pw.name_buf) - 1] = '\0';
+    
+    if (gecos) {
+        strncpy(cached_pw.gecos_buf, gecos, sizeof(cached_pw.gecos_buf) - 1);
+    } else {
+        cached_pw.gecos_buf[0] = '\0';
+    }
+    cached_pw.gecos_buf[sizeof(cached_pw.gecos_buf) - 1] = '\0';
+    
+    if (dir) {
+        strncpy(cached_pw.dir_buf, dir, sizeof(cached_pw.dir_buf) - 1);
+    } else {
+        cached_pw.dir_buf[0] = '\0';
+    }
+    cached_pw.dir_buf[sizeof(cached_pw.dir_buf) - 1] = '\0';
+    
+    if (shell) {
+        strncpy(cached_pw.shell_buf, shell, sizeof(cached_pw.shell_buf) - 1);
+    } else {
+        strcpy(cached_pw.shell_buf, "/bin/sh");
+    }
+    cached_pw.shell_buf[sizeof(cached_pw.shell_buf) - 1] = '\0';
+    
+    result = &cached_pw.pw;
+    cached_valid = 1;
+
+cleanup:
+    sd_bus_error_free(&error);
+    if (reply)
+        sd_bus_message_unref(reply);
+    if (bus)
+        sd_bus_unref(bus);
+    
+    return result;
+}
+
+// Unified user lookup function
+struct passwd* lookup_user(const char *username) {
+    if (lookup_method == LOOKUP_DBUS) {
+        return lookup_user_dbus(username);
+    } else {
+        return getpwnam(username);
+    }
 }
 
 void sanitize_output(const char *input, char *output, size_t outlen) {
@@ -158,7 +309,7 @@ void process_query(char *query, FILE *out, int verbose) {
         if (!validate_username(token)) {
             fprintf(out, "No such user: %s\r\n", token);
         } else {
-            struct passwd *pw = getpwnam(token);
+            struct passwd *pw = lookup_user(token);
             if (pw == NULL) {
                 fprintf(out, "No such user: %s\r\n", token);
             } else {
@@ -239,7 +390,7 @@ void process_query(char *query, FILE *out, int verbose) {
 }
 
 void drop_privileges() {
-    struct passwd *nobody = getpwnam(UNPRIVILEGED_USER);
+    struct passwd *nobody = lookup_user(UNPRIVILEGED_USER);
     if (nobody == NULL) {
         sd_journal_print(LOG_ERR, "Cannot find user '%s'", UNPRIVILEGED_USER);
         exit(1);
@@ -406,6 +557,22 @@ int main() {
     signal(SIGCHLD, sig_handler);
 
     sd_journal_print(LOG_INFO, "fingerd starting up");
+
+    // Check environment variable to override user lookup method
+    const char *lookup_method_env = getenv("FINGERD_LOOKUP_METHOD");
+    if (lookup_method_env) {
+        if (strcmp(lookup_method_env, "getpwnam") == 0) {
+            lookup_method = LOOKUP_GETPWNAM;
+            sd_journal_print(LOG_INFO, "Using getpwnam for user lookup");
+        } else if (strcmp(lookup_method_env, "dbus") == 0) {
+            lookup_method = LOOKUP_DBUS;
+            sd_journal_print(LOG_INFO, "Using D-Bus for user lookup");
+        } else {
+            sd_journal_print(LOG_WARNING, "Unknown FINGERD_LOOKUP_METHOD value: %s, using D-Bus", lookup_method_env);
+        }
+    } else {
+        sd_journal_print(LOG_INFO, "Using D-Bus for user lookup (default)");
+    }
 
     // Try to get socket from systemd first
     int server_sock = get_systemd_socket();
