@@ -370,7 +370,7 @@ void handle_client(int client_sock, struct sockaddr_in6 *client_addr) {
         while (isspace((unsigned char)*q)) q++;
 
         int verbose = 0;
-        if (q[0] == '/' && tolower((unsigned char)q[1]) == 'w' && isspace((unsigned char)q[2])) {
+        if (*q == '/' && q[1] != '\0' && tolower((unsigned char)q[1]) == 'w' && q[2] != '\0' && isspace((unsigned char)q[2])) {
             verbose = 1;
             q += 2;
             while (isspace((unsigned char)*q)) q++;
