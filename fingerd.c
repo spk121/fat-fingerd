@@ -193,7 +193,7 @@ struct passwd* lookup_user_dbus(const char *username) {
     if (shell) {
         strncpy(cached_pw.shell_buf, shell, sizeof(cached_pw.shell_buf) - 1);
     } else {
-        strcpy(cached_pw.shell_buf, "/bin/sh");
+        memcpy(cached_pw.shell_buf, "/bin/sh", sizeof("/bin/sh"));
     }
     cached_pw.shell_buf[sizeof(cached_pw.shell_buf) - 1] = '\0';
     

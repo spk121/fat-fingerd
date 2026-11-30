@@ -14,6 +14,11 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v3
 
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y finger netcat-openbsd
+
       - name: Build Docker image
         run: docker build -f Dockerfile.dbus -t fingerd:test .
 
@@ -27,6 +32,7 @@ jobs:
             --name fingerd-test \
             --network fingerd-test \
             -p 79:79 \
+            -e FINGERD_LOOKUP_METHOD=getpwnam \
             -v /var/run/utmp:/var/run/utmp:ro \
             -v /home:/home:ro \
             fingerd:test

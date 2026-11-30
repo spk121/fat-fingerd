@@ -1,46 +1,76 @@
 # Fat FingerD
 
-It is another implementation of RFC 1288 finger protocol. I made it because most existing implementations are not systemd-native. GPL3+
+Fat FingerD is an implementation of the RFC 1288 finger protocol with native
+systemd socket activation and journal logging. It supports D-Bus user lookup
+by default, with traditional `getpwnam()` lookup as an option.
 
-This is one of the projects in my Lo-Fi Web Metaproject.
-
-## CI Status
-
-![Build](https://github.com/spk121/fat-fingerd/workflows/Full%20CI%20Suite/badge.svg)
+[![Full CI Suite](https://github.com/spk121/fat-fingerd/actions/workflows/ci.yml/badge.svg)](https://github.com/spk121/fat-fingerd/actions/workflows/ci.yml)
+[![Native Build CI Test](https://github.com/spk121/fat-fingerd/actions/workflows/build-ci.yml/badge.svg)](https://github.com/spk121/fat-fingerd/actions/workflows/build-ci.yml)
+[![Docker Container CI Test](https://github.com/spk121/fat-fingerd/actions/workflows/docker-ci.yml/badge.svg)](https://github.com/spk121/fat-fingerd/actions/workflows/docker-ci.yml)
 
 ## Features
 
-- **Systemd-native**: Full systemd integration with socket activation and journal logging
-- **Dual-mode user lookup**: D-Bus API (default) or traditional getpwnam()
-- **Container-friendly**: D-Bus mode eliminates need for /etc/passwd in containers
-- **Security-focused**: Drop privileges, validate paths, sanitize output
-- **RFC 1288 compliant**: Implements the standard finger protocol
-- **CI/CD Ready**: Automated testing with GitHub Actions
+- RFC 1288 finger protocol support
+- systemd socket activation and journal logging
+- D-Bus user lookup by default, or POSIX `getpwnam()` lookup
+- Privilege dropping and sanitized output
+- Docker image and Compose configuration
 
-## Building
+## Build
+
+On Ubuntu or Debian, install the compiler and systemd development headers, then
+build:
 
 ```bash
+sudo apt-get update
+sudo apt-get install -y build-essential libsystemd-dev
 make
 ```
 
-Requires: libsystemd-dev, build-essential
+The resulting `fingerd` binary listens on port 79. The Makefile also provides
+`make clean` and `make check-deps`.
 
-## Running
+## Run and query
+
+The daemon can be started directly (it must bind to privileged port 79):
 
 ```bash
-./fingerd
+sudo ./fingerd
 ```
 
-The server listens on port 79 (finger protocol standard).
+Example queries from another terminal:
 
-## Docker Deployment
-
-### With D-Bus (Recommended - more secure):
 ```bash
-docker-compose -f docker-compose.dbus.yml up -d
+finger @localhost
+finger username@localhost
 ```
 
-### With traditional getpwnam():
+For systemd installation, use `sudo make enable` to install and enable the
+socket, then `sudo make start`.
+
+## Docker
+
+The recommended container image uses D-Bus lookup. Build and run it with access
+to the host system bus and read-only user data:
+
+```bash
+docker build -f Dockerfile.dbus -t fingerd .
+docker run -d --name fingerd -p 79:79 \
+  -v /run/dbus/system_bus_socket:/run/dbus/system_bus_socket:ro \
+  -v /var/run/utmp:/var/run/utmp:ro \
+  -v /home:/home:ro \
+  fingerd
+```
+
+Alternatively, start the example Compose service:
+
+```bash
+docker compose -f docker-compose.dbus.yml up -d
+```
+
+Set `FINGERD_LOOKUP_METHOD=getpwnam` to use traditional POSIX lookup instead.
+This method requires mounting `/etc/passwd` read-only into the container:
+
 ```bash
 docker run -d --name fingerd -p 79:79 \
   -e FINGERD_LOOKUP_METHOD=getpwnam \
@@ -50,46 +80,20 @@ docker run -d --name fingerd -p 79:79 \
   fingerd
 ```
 
-## User Lookup Methods
+## Testing and CI
 
-- **D-Bus (DEFAULT)**: Queries systemd1 service, no /etc/passwd needed
-- **getpwnam()**: Traditional POSIX lookup, requires /etc/passwd
+Build locally with `make clean && make`. To test the container manually, build
+and run it using the Docker instructions above, then query it with
+`finger @localhost`.
 
-Set `FINGERD_LOOKUP_METHOD=getpwnam` environment variable to switch methods.
+GitHub Actions runs on pushes and pull requests targeting `master` or `main`:
 
-For detailed information, see [DOCKER_SETUP.md](DOCKER_SETUP.md) and [USER_LOOKUP_METHODS.md](USER_LOOKUP_METHODS.md).
+- **Full CI Suite** (`ci.yml`) compiles the program and exercises a Docker
+  container with finger queries.
+- **Native Build CI Test** (`build-ci.yml`) verifies the native build and
+  compiler warnings.
+- **Docker Container CI Test** (`docker-ci.yml`) independently builds and
+  tests the Docker image.
 
-## Usage Examples
-
-```bash
-# Query all logged-in users
-finger @localhost
-
-# Query specific user
-finger username@localhost
-
-# Verbose output
-/W username@localhost
-```
-
-## Continuous Integration
-
-This project includes automated testing:
-- **Compile checks** with strict compiler warnings
-- **Docker container tests** with live finger protocol testing
-- **Code quality checks** for unsafe patterns
-
-See [CI_WORKFLOWS.md](CI_WORKFLOWS.md) for details.
-
-## Security Audits
-
-Recent security audit fixed:
-- Buffer overflow vulnerabilities (unbounded strcpy)
-- Off-by-one errors in string handling
-- Bounds checking for array access
-- Sign comparison warnings
-
-See commit history for details.
-
-Regards,
-Mike Gran spk121@yahoo.com
+Workflow results and detailed logs are available from the repository's
+[Actions page](https://github.com/spk121/fat-fingerd/actions).

@@ -17,8 +17,8 @@ jobs:
 
       - name: Install dependencies
         run: |
-          apt-get update
-          apt-get install -y libsystemd-dev build-essential
+          sudo apt-get update
+          sudo apt-get install -y libsystemd-dev build-essential
 
       - name: Compile
         run: make
@@ -31,6 +31,11 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v3
+
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y finger netcat-openbsd
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v2
@@ -50,6 +55,7 @@ jobs:
           docker run -d \
             --name fingerd-test \
             -p 79:79 \
+            -e FINGERD_LOOKUP_METHOD=getpwnam \
             -v /var/run/utmp:/var/run/utmp:ro \
             -v /home:/home:ro \
             fingerd:ci-test
@@ -73,9 +79,6 @@ jobs:
             echo "Attempt $i/$max_attempts..."
             sleep 1
           done
-          
-          # Install finger client
-          apt-get update && apt-get install -y finger nc
           
           # Test 1: Query all users
           echo ""
