@@ -62,11 +62,6 @@ jobs:
           docker logs fingerd-test
           exit 1
 
-      - name: Install finger client
-        run: |
-          apt-get update
-          apt-get install -y finger
-
       - name: Test fingerd with finger client - list users
         run: |
           echo "Testing fingerd with 'finger @localhost'..."
