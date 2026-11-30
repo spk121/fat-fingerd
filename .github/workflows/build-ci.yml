@@ -16,8 +16,8 @@ jobs:
 
       - name: Install dependencies
         run: |
-          apt-get update
-          apt-get install -y \
+          sudo apt-get update
+          sudo apt-get install -y \
             libsystemd-dev \
             build-essential \
             finger
@@ -54,7 +54,7 @@ jobs:
           echo "Checking for common issues..."
           
           # Check for unbounded string functions
-          if grep -n "strcpy\|strcat\|sprintf\|gets" fingerd.c; then
+          if grep -nE '\b(strcpy|strcat|sprintf|gets)[[:space:]]*\(' fingerd.c; then
             echo "✗ Unsafe string functions detected"
             exit 1
           else
