@@ -165,7 +165,8 @@ void process_query(char *query, FILE *out, int verbose) {
 
                 if (verbose) {
                     char projectpath[MAX_PATH];
-                    if (snprintf(projectpath, sizeof(projectpath), "%s/.project", pw->pw_dir) >= sizeof(projectpath)) {
+                    int ret = snprintf(projectpath, sizeof(projectpath), "%s/.project", pw->pw_dir);
+                    if (ret < 0 || (size_t)ret >= sizeof(projectpath)) {
                         fprintf(out, "\r\nProject: Path too long\r\n");
                     } else if (!validate_path(projectpath, pw->pw_dir)) {
                         fprintf(out, "\r\nProject: Invalid path\r\n");
@@ -193,7 +194,8 @@ void process_query(char *query, FILE *out, int verbose) {
                     }
 
                     char planpath[MAX_PATH];
-                    if (snprintf(planpath, sizeof(planpath), "%s/.plan", pw->pw_dir) >= sizeof(planpath)) {
+                    int ret2 = snprintf(planpath, sizeof(planpath), "%s/.plan", pw->pw_dir);
+                    if (ret2 < 0 || (size_t)ret2 >= sizeof(planpath)) {
                         fprintf(out, "\r\nPlan: Path too long\r\n");
                     } else if (!validate_path(planpath, pw->pw_dir)) {
                         fprintf(out, "\r\nPlan: Invalid path\r\n");
